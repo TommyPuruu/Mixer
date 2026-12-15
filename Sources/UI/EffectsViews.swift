@@ -103,19 +103,57 @@ struct GraphicEQ: View {
     }
 }
 
-/// System slider rotated to vertical, so it keeps the native look and accessibility.
+/// Vertical slider drawn like the system one. (A rotated `Slider` only looks vertical: AppKit still
+/// tracks the mouse horizontally, so it jumps to an end and gets stuck.)
 struct VerticalSlider: View {
     @Binding var value: Float
     let range: ClosedRange<Float>
-
     var length: CGFloat = 130
+    var step: Float = 1
+
+    @Environment(\.isEnabled) private var isEnabled
+    private let knob: CGFloat = 18
 
     var body: some View {
-        Slider(value: $value, in: range)
-            .controlSize(.small)
-            .frame(width: length)
-            .rotationEffect(.degrees(-90))
-            .frame(width: 24, height: length)
+        GeometryReader { geo in
+            let w = geo.size.width, usable = geo.size.height - knob
+            let y = position(of: value, usable: usable)
+            let zero = position(of: min(max(0, range.lowerBound), range.upperBound), usable: usable)
+            ZStack {
+                Capsule().fill(.quaternary)
+                    .frame(width: 4, height: usable)
+                    .position(x: w / 2, y: geo.size.height / 2)
+                Capsule().fill(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .frame(width: 4, height: abs(y - zero))
+                    .position(x: w / 2, y: (y + zero) / 2)
+                Circle()
+                    .fill(.white)
+                    .overlay(Circle().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                    .frame(width: knob, height: knob)
+                    .position(x: w / 2, y: y)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                let fraction = 1 - Float((drag.location.y - knob / 2) / max(usable, 1))
+                let span = range.upperBound - range.lowerBound
+                value = min(max(range.lowerBound + fraction * span, range.lowerBound), range.upperBound)
+            })
+        }
+        .frame(width: 24, height: length)
+        .accessibilityElement()
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(value + step, range.upperBound)
+            case .decrement: value = max(value - step, range.lowerBound)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func position(of v: Float, usable: CGFloat) -> CGFloat {
+        let fraction = CGFloat((v - range.lowerBound) / (range.upperBound - range.lowerBound))
+        return knob / 2 + (1 - fraction) * usable
     }
 }
 
