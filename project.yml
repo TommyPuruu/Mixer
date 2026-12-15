@@ -1,0 +1,67 @@
+name: Mixer
+options:
+  bundleIdPrefix: app.mixer
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+targets:
+  Mixer:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+      - path: Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.mixer.audio
+        PRODUCT_NAME: Mixer
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Mixer
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+        INFOPLIST_KEY_NSHumanReadableCopyright: "Elabora l'audio solo su questo Mac. Nessun dato lascia il computer."
+        INFOPLIST_KEY_NSAudioCaptureUsageDescription: "Mixer elabora l'audio delle app per regolarne il volume, superare il 100 % e applicare l'equalizzatore. L'audio non viene registrato né inviato."
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/DSP/Mixer-Bridging-Header.h
+        GCC_C_LANGUAGE_STANDARD: c17
+        GCC_OPTIMIZATION_LEVEL: "3"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        DEAD_CODE_STRIPPING: YES
+      configs:
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+          SWIFT_COMPILATION_MODE: wholemodule
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+  MixerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Mixer
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Mixer.app/Contents/MacOS/Mixer"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/DSP/Mixer-Bridging-Header.h
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  Mixer:
+    build:
+      targets:
+        Mixer: all
+        MixerTests: [test]
+    test:
+      targets:
+        - MixerTests

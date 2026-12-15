@@ -1,0 +1,171 @@
+import SwiftUI
+
+struct EqualizerSection: View {
+    @Environment(MixerStore.self) private var store
+    let device: AudioDevice
+    let effects: DeviceEffects
+
+    var body: some View {
+        Section("Equalizzatore") {
+            Toggle("Equalizzatore", isOn: Binding(get: { effects.eqEnabled }, set: { on in store.updateEffects(for: device) { $0.eqEnabled = on } }))
+            Picker("Preimpostazione", selection: Binding(get: { effects.preset }, set: { preset in
+                store.updateEffects(for: device) { $0.apply(preset) }
+            })) {
+                ForEach(EQPreset.allCases.filter { $0 != .custom }) { Text($0.title).tag($0) }
+                if effects.preset == .custom { Divider(); Text(EQPreset.custom.title).tag(EQPreset.custom) }
+            }
+            .disabled(!effects.eqEnabled)
+
+            VStack(spacing: 10) {
+                EQCurve(effects: effects)
+                    .frame(height: 90)
+                GraphicEQ(effects: effects) { band, value in
+                    store.updateEffects(for: device) { $0.bandsDB[band] = value; $0.preset = .custom }
+                }
+            }
+            .padding(.vertical, 6)
+            .disabled(!effects.eqEnabled)
+            .opacity(effects.eqEnabled ? 1 : 0.5)
+
+            ValueSlider(title: "Preamplificazione", value: effects.preampDB, range: -12...12, format: Format.dB, neutral: 0) { v in
+                store.updateEffects(for: device) { $0.preampDB = v; $0.preset = .custom }
+            }
+            .disabled(!effects.eqEnabled)
+        }
+    }
+}
+
+/// Frequency response drawn from the same biquads the audio engine runs.
+struct EQCurve: View {
+    let effects: DeviceEffects
+
+    var body: some View {
+        Canvas { context, size in
+            let range: Double = 15
+            func y(_ db: Double) -> CGFloat { size.height / 2 - CGFloat(max(min(db, range), -range) / range) * (size.height / 2 - 4) }
+            func x(_ f: Double) -> CGFloat { CGFloat(log10(f / 20) / log10(20000.0 / 20)) * size.width }
+
+            var grid = Path()
+            for db in [-12.0, -6, 0, 6, 12] { grid.move(to: CGPoint(x: 0, y: y(db))); grid.addLine(to: CGPoint(x: size.width, y: y(db))) }
+            for f in [100.0, 1000, 10000] { grid.move(to: CGPoint(x: x(f), y: 0)); grid.addLine(to: CGPoint(x: x(f), y: size.height)) }
+            context.stroke(grid, with: .style(.quaternary), lineWidth: 0.5)
+
+            var curve = Path()
+            let steps = Int(size.width / 2)
+            for i in 0...max(steps, 1) {
+                let f = 20 * pow(1000, Double(i) / Double(max(steps, 1)))
+                let point = CGPoint(x: x(f), y: y(effects.eqEnabled ? effects.responseDB(at: f) : 0))
+                i == 0 ? curve.move(to: point) : curve.addLine(to: point)
+            }
+            var fill = curve
+            fill.addLine(to: CGPoint(x: size.width, y: y(0)))
+            fill.addLine(to: CGPoint(x: 0, y: y(0)))
+            fill.closeSubpath()
+            context.fill(fill, with: .style(.tint.opacity(0.15)))
+            context.stroke(curve, with: .style(.tint), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        }
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityLabel("Curva dell'equalizzatore")
+    }
+}
+
+/// Ten vertical band sliders (31 Hz – 16 kHz).
+struct GraphicEQ: View {
+    let effects: DeviceEffects
+    let onChange: (Int, Float) -> Void
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            VStack {
+                Text("+12").frame(maxHeight: .infinity, alignment: .top)
+                Text("0")
+                Text("−12").frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.tertiary)
+            .frame(width: 26, height: 130)
+            .padding(.bottom, 20)
+
+            ForEach(0..<DeviceEffects.bandCount, id: \.self) { band in
+                VStack(spacing: 6) {
+                    VerticalSlider(value: Binding(get: { effects.band(band) }, set: { v in onChange(band, abs(v) < 0.4 ? 0 : v) }),
+                                   range: DeviceEffects.toneRange)
+                        .help("\(Format.hertz(MXGraphicBandFrequency(Int32(band)))) Hz: \(Format.dB(effects.band(band)))")
+                        .accessibilityLabel("\(Format.hertz(MXGraphicBandFrequency(Int32(band)))) hertz")
+                        .accessibilityValue(Format.dB(effects.band(band)))
+                    Text(Format.hertz(MXGraphicBandFrequency(Int32(band))))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+/// System slider rotated to vertical, so it keeps the native look and accessibility.
+struct VerticalSlider: View {
+    @Binding var value: Float
+    let range: ClosedRange<Float>
+
+    var length: CGFloat = 130
+
+    var body: some View {
+        Slider(value: $value, in: range)
+            .controlSize(.small)
+            .frame(width: length)
+            .rotationEffect(.degrees(-90))
+            .frame(width: 24, height: length)
+    }
+}
+
+struct ToneSection: View {
+    @Environment(MixerStore.self) private var store
+    let device: AudioDevice
+    let effects: DeviceEffects
+
+    var body: some View {
+        Section {
+            slider("Bassi", \.bassDB, "100 Hz")
+            slider("Medi", \.midDB, "1 kHz")
+            slider("Alti", \.trebleDB, "9 kHz")
+        } header: {
+            Text("Tono")
+        } footer: {
+            Text("I controlli di tono fanno parte dell'equalizzatore e sono attivi quando è acceso.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .disabled(!effects.eqEnabled)
+    }
+
+    private func slider(_ title: String, _ key: WritableKeyPath<DeviceEffects, Float>, _ hint: String) -> some View {
+        ValueSlider(title: title, value: effects[keyPath: key], range: DeviceEffects.toneRange, format: Format.dB,
+                    minimumLabel: "−", maximumLabel: "+", neutral: 0) { v in
+            store.updateEffects(for: device) { $0[keyPath: key] = v; $0.preset = .custom }
+        }
+        .help("\(title) · \(hint)")
+    }
+}
+
+struct SpaceSection: View {
+    @Environment(MixerStore.self) private var store
+    let device: AudioDevice
+    let effects: DeviceEffects
+
+    var body: some View {
+        Section("Spazialità") {
+            ValueSlider(title: "Bilanciamento", value: effects.balance, range: -1...1, format: Format.balance,
+                        minimumLabel: "S", maximumLabel: "D", neutral: 0) { v in
+                store.updateEffects(for: device) { $0.balance = v }
+            }
+            ValueSlider(title: "Ampiezza stereo", value: effects.width, range: 0...2, format: Format.percent, neutral: 1) { v in
+                store.updateEffects(for: device) { $0.width = v }
+            }
+            .disabled(effects.mono)
+            Toggle(isOn: Binding(get: { effects.mono }, set: { on in store.updateEffects(for: device) { $0.mono = on } })) {
+                Text("Audio mono")
+                Text("Riproduce lo stesso suono su entrambi i canali.")
+            }
+        }
+    }
+}

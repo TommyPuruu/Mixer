@@ -1,0 +1,27 @@
+import Foundation
+
+/// Pure rules behind the volume controls (kept separate so they can be unit tested).
+enum VolumeMath {
+    /// Highest level a slider can reach. 100 % is the hardware maximum; above it Mixer adds software gain.
+    static func limit(boostUnlocked: Bool) -> Double { boostUnlocked ? 2 : 1 }
+
+    static func clamp(_ value: Double, boostUnlocked: Bool) -> Double {
+        min(max(value, 0), limit(boostUnlocked: boostUnlocked))
+    }
+
+    /// Splits a master level (0…2) into the device's own volume and Mixer's extra gain.
+    /// Devices without a volume control are driven entirely in software.
+    static func split(master: Double, deviceHasVolume: Bool) -> (hardware: Double, software: Double) {
+        let level = max(master, 0)
+        guard deviceHasVolume else { return (1, level) }
+        return level <= 1 ? (level, 1) : (1, level)
+    }
+
+    /// Master level shown when the device volume changes outside Mixer (keyboard keys, Control Center).
+    static func masterAfterExternalChange(hardware: Double, currentMaster: Double) -> Double {
+        if currentMaster > 1 && hardware >= 0.999 { return currentMaster }   // still at full volume: keep the boost
+        return hardware
+    }
+
+    static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded())) %" }
+}
