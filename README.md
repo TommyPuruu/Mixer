@@ -5,6 +5,11 @@
   <img src="Docs/icon-dark.png" width="180" alt="Icona di Mixer, aspetto scuro">
 </p>
 
+<p align="center">
+  <a href="https://github.com/TommyPuruu/Mixer/releases/latest/download/Mixer.dmg"><b>Scarica Mixer per macOS (DMG)</b></a><br>
+  macOS 15 o successivo · Apple Silicon e Intel
+</p>
+
 **Mixer** è un'app nativa per macOS che porta il controllo dell'audio oltre ciò che offrono il menu Suono e Configurazione MIDI Audio: volume generale e volume di ogni singola applicazione fino al **200 %**, guadagno dei microfoni, equalizzatore a 10 bande con controlli di tono, spazialità e tutte le impostazioni hardware di ogni dispositivo di uscita e ingresso, in un'unica finestra progettata secondo le Human Interface Guidelines di Apple.
 
 Scritta interamente in Swift 6 e SwiftUI, con un motore DSP in C ottimizzato per il thread audio in tempo reale. Usa esclusivamente il font di sistema (SF Pro) e i simboli SF Symbols.
@@ -90,7 +95,9 @@ Catena completa (4 app, EQ a 13 filtri, M/S, limitatore) su un ciclo di 512 camp
 - Xcode 16 o successivo e [XcodeGen](https://github.com/yonaskolb/XcodeGen) per compilare
 
 ## Installazione
-Apri `Mixer.dmg` e trascina **Mixer** in **Applicazioni**. Al primo utilizzo di una funzione che elabora l'audio, macOS chiede il permesso di **registrare l'audio di sistema** (Impostazioni di Sistema › Privacy e sicurezza › Registrazione audio dello schermo e del sistema). L'audio viene elaborato solo in memoria su questo Mac: non viene mai registrato né inviato altrove.
+[Scarica `Mixer.dmg`](https://github.com/TommyPuruu/Mixer/releases/latest/download/Mixer.dmg), aprilo e trascina **Mixer** in **Applicazioni**. L'app non è autenticata da Apple: al primo avvio macOS la blocca, e per aprirla scegli **Apri comunque** in Impostazioni di Sistema › Privacy e sicurezza.
+
+Al primo utilizzo di una funzione che elabora l'audio, macOS chiede il permesso di **registrare l'audio di sistema** (Impostazioni di Sistema › Privacy e sicurezza › Registrazione audio dello schermo e del sistema). L'audio viene elaborato solo in memoria su questo Mac: non viene mai registrato né inviato altrove.
 
 ## Compilazione
 ```bash
