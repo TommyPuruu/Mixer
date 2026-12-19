@@ -126,3 +126,6 @@ L'icona è un documento di **Icon Composer** (`Resources/AppIcon.icon`) in stile
 
 ## Riconoscimenti
 SF Pro e SF Symbols, usati nell'interfaccia, sono di Apple Inc. Progetto personale, non affiliato ad Apple.
+
+## Licenza
+© 2026 TommyPuruu. **Tutti i diritti riservati.** Il codice è pubblico solo per consultazione: copia, modifica, distribuzione e riutilizzo richiedono l'autorizzazione scritta dell'autore. Vedi [LICENSE](LICENSE).
