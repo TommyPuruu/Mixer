@@ -85,9 +85,16 @@ struct GraphicEQ: View {
             .foregroundStyle(.tertiary)
             .frame(width: 26, height: 130)
             .padding(.bottom, 20)
+            .accessibilityHidden(true)
 
             ForEach(0..<DeviceEffects.bandCount, id: \.self) { band in
+                let gain = effects.band(band)
                 VStack(spacing: 6) {
+                    Text(Format.gain(gain))
+                        .font(.caption.monospacedDigit().weight(.medium))
+                        .foregroundStyle(gain == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                        .lineLimit(1).fixedSize()
+                        .accessibilityHidden(true)
                     VerticalSlider(value: Binding(get: { effects.band(band) }, set: { v in onChange(band, abs(v) < 0.4 ? 0 : v) }),
                                    range: DeviceEffects.toneRange)
                         .help("\(Format.hertz(MXGraphicBandFrequency(Int32(band)))) Hz: \(Format.dB(effects.band(band)))")
@@ -110,8 +117,10 @@ struct VerticalSlider: View {
     let range: ClosedRange<Float>
     var length: CGFloat = 130
     var step: Float = 1
+    var mark: Float?                 // reference tick, e.g. 100 %
 
     @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var focused: Bool
     private let knob: CGFloat = 18
 
     var body: some View {
@@ -123,6 +132,11 @@ struct VerticalSlider: View {
                 Capsule().fill(.quaternary)
                     .frame(width: 4, height: usable)
                     .position(x: w / 2, y: geo.size.height / 2)
+                if let mark {
+                    Capsule().fill(.secondary)
+                        .frame(width: 14, height: 1.5)
+                        .position(x: w / 2, y: position(of: mark, usable: usable))
+                }
                 Capsule().fill(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
                     .frame(width: 4, height: abs(y - zero))
                     .position(x: w / 2, y: (y + zero) / 2)
@@ -130,26 +144,37 @@ struct VerticalSlider: View {
                     .fill(.white)
                     .overlay(Circle().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                    .overlay(Circle().stroke(.tint.opacity(focused ? 0.5 : 0), lineWidth: 3))
                     .frame(width: knob, height: knob)
                     .position(x: w / 2, y: y)
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                focused = true
                 let fraction = 1 - Float((drag.location.y - knob / 2) / max(usable, 1))
                 let span = range.upperBound - range.lowerBound
                 value = min(max(range.lowerBound + fraction * span, range.lowerBound), range.upperBound)
             })
         }
         .frame(width: 24, height: length)
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            nudge(press.key == .upArrow ? step : -step)
+            return .handled
+        }
         .accessibilityElement()
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: value = min(value + step, range.upperBound)
-            case .decrement: value = max(value - step, range.lowerBound)
+            case .increment: nudge(step)
+            case .decrement: nudge(-step)
             @unknown default: break
             }
         }
     }
+
+    private func nudge(_ amount: Float) { value = min(max(value + amount, range.lowerBound), range.upperBound) }
 
     private func position(of v: Float, usable: CGFloat) -> CGFloat {
         let fraction = CGFloat((v - range.lowerBound) / (range.upperBound - range.lowerBound))

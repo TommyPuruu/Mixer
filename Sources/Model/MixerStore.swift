@@ -3,6 +3,19 @@ import AudioToolbox
 import CoreAudio
 import Observation
 
+/// Something with its own padlock: locked stops at 100 %, unlocked reaches 200 %.
+enum BoostTarget: Hashable {
+    case app(String)        // bundle identifier
+    case output(String)     // device UID
+
+    var key: String {
+        switch self {
+        case .app(let id): "app:" + id
+        case .output(let uid): "output:" + uid
+        }
+    }
+}
+
 /// Single source of truth for the UI. Reacts to Core Audio notifications (no polling) and
 /// starts the routing engine only while something actually needs processing.
 @MainActor
@@ -23,8 +36,11 @@ final class MixerStore {
     private(set) var appVolumes: [String: Double]
     private(set) var mutedApps: Set<String>
     private(set) var effects: [String: DeviceEffects]
-    private(set) var boostUnlocked: Bool
+    private(set) var unlocked: Set<String>
+    /// Levels the hardware cannot hold: above 100 %, or any level of a device without a volume control.
+    private(set) var outputLevels: [String: Double]
     private(set) var routingState: RoutingEngine.State = .idle
+    private(set) var metersNeedPermission = false
 
     var outputDevices: [AudioDevice] { devices.filter(\.hasOutput) }
     var inputDevices: [AudioDevice] { devices.filter(\.hasInput) }
@@ -32,6 +48,8 @@ final class MixerStore {
     var isRouting: Bool { routingState == .running }
 
     @ObservationIgnored private let engine = RoutingEngine()
+    @ObservationIgnored private let monitor = RoutingEngine(listenOnly: true)
+    @ObservationIgnored private var visibleMeters: Set<UUID> = []
     @ObservationIgnored private var systemListeners: [PropertyListener] = []
     @ObservationIgnored private var deviceListeners: [PropertyListener] = []
     @ObservationIgnored private var processListeners: [PropertyListener] = []
@@ -40,25 +58,24 @@ final class MixerStore {
 
     init(defaults: UserDefaults = .standard, startMonitoring: Bool = true) {
         self.defaults = defaults
-        boostUnlocked = defaults.bool(forKey: Keys.boost)
+        unlocked = Set(defaults.stringArray(forKey: Keys.unlocked) ?? [])
+        outputLevels = (defaults.dictionary(forKey: Keys.outputLevels) as? [String: Double]) ?? [:]
         appVolumes = (try? JSONDecoder().decode([String: Double].self, from: defaults.data(forKey: Keys.appVolumes) ?? Data())) ?? [:]
         mutedApps = Set(defaults.stringArray(forKey: Keys.mutedApps) ?? [])
         effects = (try? JSONDecoder().decode([String: DeviceEffects].self, from: defaults.data(forKey: Keys.effects) ?? Data())) ?? [:]
+        for (app, v) in appVolumes where v > limit(.app(app)) { appVolumes[app] = nil }
         guard startMonitoring else { return }
         startListening()
         reloadDevices()
         reloadApps()
-        let savedMaster = defaults.double(forKey: Keys.master)
-        if boostUnlocked, savedMaster > 1, master >= 0.999 { master = min(savedMaster, 2) }
-        updateRouting()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.restartRouting() }
         }
     }
 
     private enum Keys {
-        static let boost = "boostUnlocked", appVolumes = "appVolumes", mutedApps = "mutedApps"
-        static let effects = "deviceEffects", master = "masterLevel"
+        static let unlocked = "unlockedItems", appVolumes = "appVolumes", mutedApps = "mutedApps"
+        static let effects = "deviceEffects", outputLevels = "outputLevels"
     }
 
     // MARK: - Master
@@ -66,14 +83,45 @@ final class MixerStore {
     var outputControls: DeviceControls? { defaultOutputID == 0 ? nil : DeviceControls(id: defaultOutputID, direction: .output) }
 
     func setMaster(_ value: Double) {
-        master = VolumeMath.clamp(value, boostUnlocked: boostUnlocked)
+        master = VolumeMath.clamp(value, boostUnlocked: masterLimit > 1)
         if let controls = outputControls, controls.hasVolume {
             let hardware = VolumeMath.split(master: master, deviceHasVolume: true).hardware
             if abs(Double(controls.volume) - hardware) > 0.001 { controls.volume = Float(hardware) }
             if masterMuted && master > 0 { setMasterMuted(false) }
         }
-        defaults.set(master, forKey: Keys.master)
+        if let output = defaultOutput { saveLevel(master, for: output, hasVolume: outputControls?.hasVolume ?? false) }
         updateRouting()
+    }
+
+    var masterLimit: Double { defaultOutput.map { limit(.output($0.uid)) } ?? 1 }
+
+    /// Level of any output: the current one is the master, the others apply their boost once selected.
+    func outputLevel(_ device: AudioDevice) -> Double {
+        if device.id == defaultOutputID { return master }
+        let controls = DeviceControls(id: device.id, direction: .output)
+        return restoredLevel(device, hardware: controls.hasVolume ? Double(controls.volume) : nil)
+    }
+
+    func setOutputLevel(_ value: Double, for device: AudioDevice) {
+        if device.id == defaultOutputID { setMaster(value); return }
+        let level = VolumeMath.clamp(value, boostUnlocked: isUnlocked(.output(device.uid)))
+        let controls = DeviceControls(id: device.id, direction: .output)
+        if controls.hasVolume { controls.volume = Float(VolumeMath.split(master: level, deviceHasVolume: true).hardware) }
+        saveLevel(level, for: device, hasVolume: controls.hasVolume)
+        deviceRevision &+= 1
+    }
+
+    private func saveLevel(_ level: Double, for device: AudioDevice, hasVolume: Bool) {
+        let saved: Double? = level > 1 || (!hasVolume && level < 1) ? level : nil
+        guard outputLevels[device.uid] != saved else { return }
+        outputLevels[device.uid] = saved
+        defaults.set(outputLevels, forKey: Keys.outputLevels)
+    }
+
+    /// `hardware` is nil for devices without a volume control.
+    private func restoredLevel(_ device: AudioDevice, hardware: Double?) -> Double {
+        if let hardware, hardware < 0.999 { return hardware }
+        return min(outputLevels[device.uid] ?? hardware ?? 1, limit(.output(device.uid)))
     }
 
     func setMasterMuted(_ muted: Bool) {
@@ -89,7 +137,7 @@ final class MixerStore {
     func effectiveGain(for app: String) -> Double { isMuted(app) ? 0 : volume(for: app) }
 
     func setVolume(_ value: Double, for app: String) {
-        let v = VolumeMath.clamp(value, boostUnlocked: boostUnlocked)
+        let v = VolumeMath.clamp(value, boostUnlocked: isUnlocked(.app(app)))
         if abs(v - 1) < 0.005 { appVolumes[app] = nil } else { appVolumes[app] = v }
         saveAppVolumes()
         updateRouting()
@@ -109,20 +157,52 @@ final class MixerStore {
         updateRouting()
     }
 
-    func peak(app: String) -> Float { engine.peak(app: app) }
+    func peak(app: String) -> Float { max(engine.peak(app: app), monitor.peak(app: app)) }
     var outputPeak: Float { engine.outputPeak }
 
-    // MARK: - Boost lock
+    // MARK: - Boost locks
 
-    func setBoostUnlocked(_ unlocked: Bool) {
-        boostUnlocked = unlocked
-        defaults.set(unlocked, forKey: Keys.boost)
-        guard !unlocked else { return }
-        if master > 1 { master = 1 }
-        for (app, v) in appVolumes where v > 1 { appVolumes[app] = nil }
-        saveAppVolumes()
-        defaults.set(master, forKey: Keys.master)
-        updateRouting()
+    func isUnlocked(_ target: BoostTarget) -> Bool { unlocked.contains(target.key) }
+    func limit(_ target: BoostTarget) -> Double { VolumeMath.limit(boostUnlocked: isUnlocked(target)) }
+
+    /// Locking brings the item back to 100 % when it was above.
+    func setUnlocked(_ open: Bool, _ target: BoostTarget) {
+        if open { unlocked.insert(target.key) } else { unlocked.remove(target.key) }
+        defaults.set(Array(unlocked), forKey: Keys.unlocked)
+        guard !open else { return }
+        switch target {
+        case .app(let id):
+            if volume(for: id) > 1 { setVolume(1, for: id) }
+        case .output(let uid):
+            if defaultOutput?.uid == uid, master > 1 { setMaster(1) }
+            if let level = outputLevels[uid], level > 1 {
+                outputLevels[uid] = nil
+                defaults.set(outputLevels, forKey: Keys.outputLevels)
+            }
+        }
+    }
+
+    // MARK: - Meters
+
+    /// Views report when their meters can be seen: apps are listened to only meanwhile.
+    func setMeters(_ view: UUID, visible: Bool) {
+        let wasVisible = !visibleMeters.isEmpty
+        if visible { visibleMeters.insert(view) } else { visibleMeters.remove(view) }
+        if wasVisible == visibleMeters.isEmpty { updateRouting() }
+    }
+
+    /// Listens to the playing apps that are not already routed (those are metered by the engine).
+    private func updateMonitor() {
+        let routed = Set(engine.plan?.apps.map(\.appID) ?? [])
+        let heard = visibleMeters.isEmpty ? [] : apps.filter { $0.isPlaying && !routed.contains($0.id) }
+        var plan: RoutePlan?
+        if let output = defaultOutput, !heard.isEmpty {
+            plan = RoutePlan(outputUID: output.uid, apps: heard.map { .init(appID: $0.id, processObjects: $0.processObjects) }, global: false)
+        }
+        let blocked = plan != nil && AudioCapturePermission.status != .authorized
+        if metersNeedPermission != blocked { metersNeedPermission = blocked }
+        if blocked { requestPermissionOnce() }
+        monitor.apply(blocked ? nil : plan) { _, _, _ in }
     }
 
     // MARK: - Device effects
@@ -163,6 +243,7 @@ final class MixerStore {
         if plan != nil, AudioCapturePermission.status != .authorized {
             plan = nil                                     // never mute apps we could not hear
             engine.stop()
+            monitor.stop()
             routingState = .needsPermission
             requestPermissionOnce()
             return
@@ -178,6 +259,7 @@ final class MixerStore {
         }
         let state: RoutingEngine.State = engine.state
         if routingState != state { routingState = state }
+        updateMonitor()
     }
 
     @ObservationIgnored private var permissionRequested = false
@@ -193,10 +275,14 @@ final class MixerStore {
     func restartRouting() {
         permissionRequested = false
         engine.stop()
+        monitor.stop()
         updateRouting()
     }
 
-    func shutdown() { engine.stop() }
+    func shutdown() {
+        engine.stop()
+        monitor.stop()
+    }
 
     // MARK: - Core Audio notifications
 
@@ -239,23 +325,29 @@ final class MixerStore {
 
     private func deviceChanged(_ id: AudioObjectID) {
         deviceRevision &+= 1
-        if id == defaultOutputID { syncMasterFromDevice(initial: false) }
+        if id == defaultOutputID {
+            syncMasterFromDevice(initial: false)
+        } else if let device = outputDevices.first(where: { $0.id == id }), outputLevels[device.uid] != nil {
+            let controls = DeviceControls(id: id, direction: .output)
+            if controls.hasVolume, controls.volume < 0.999 { saveLevel(Double(controls.volume), for: device, hasVolume: true) }
+        }
     }
 
     private func syncMasterFromDevice(initial: Bool) {
-        guard let controls = outputControls else { return }
+        guard let controls = outputControls, let output = defaultOutput else { return }
         let muted = controls.hasMute && controls.isMuted
         if muted != masterMuted { masterMuted = muted }
         guard controls.hasVolume else {
-            if initial && master < 1 { master = 1 }   // software-only devices start at unity gain
+            if initial { master = restoredLevel(output, hardware: nil) }
             updateRouting()
             return
         }
         let hardware = Double(controls.volume)
-        let next = initial ? (master > 1 && hardware >= 0.999 ? master : hardware)
+        let next = initial ? restoredLevel(output, hardware: hardware)
                            : VolumeMath.masterAfterExternalChange(hardware: hardware, currentMaster: master)
         if abs(next - master) > 0.004 {
             master = next
+            saveLevel(next, for: output, hasVolume: true)
             updateRouting()
         }
     }

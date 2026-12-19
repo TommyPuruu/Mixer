@@ -15,9 +15,10 @@ Scritta interamente in Swift 6 e SwiftUI, con un motore DSP in C ottimizzato per
 
 ### Mixer
 - **Volume generale** dell'uscita attuale, con selezione rapida del dispositivo.
-- **Volume per applicazione**: ogni app che riproduce audio compare automaticamente, con icona, indicatore di livello, slider e pulsante di silenziamento. Le app di sistema con processi ausiliari (browser, lettori web) vengono raggruppate sotto l'app principale.
-- **Oltre il 100 %**: un lucchetto nella barra degli strumenti sblocca i livelli fino al 200 %. Richiudendolo, tutti i valori tornano entro il 100 %. Il guadagno extra passa attraverso un limitatore a −0,3 dBFS che evita la distorsione.
+- **Volume per applicazione**: ogni app che riproduce audio compare automaticamente, in un canale verticale con fader, indicatore di livello in tempo reale, silenziamento e lucchetto. Le app di sistema con processi ausiliari (browser, lettori web) vengono raggruppate sotto l'app principale.
+- **Oltre il 100 %**: ogni app e ogni uscita ha il proprio lucchetto, che sblocca solo quell'elemento fino al 200 %. Richiudendolo, il valore torna entro il 100 %. Il guadagno extra passa attraverso un limitatore a −0,3 dBFS che evita la distorsione. Gli ingressi restano al massimo dell'hardware: superarlo richiederebbe un driver audio virtuale.
 - **Microfoni**: guadagno hardware e silenziamento di ogni dispositivo di ingresso.
+- **Livelli a basso consumo**: le app al 100 % vengono solo ascoltate, senza modificarne l'audio, e soltanto mentre il mixer è visibile sullo schermo.
 - **Barra dei menu**: un mixer compatto sempre a portata di clic, anche a finestra chiusa.
 
 ### Dispositivi di uscita (cuffie, altoparlanti integrati, monitor HDMI/DisplayPort, Bluetooth, AirPlay, USB…)

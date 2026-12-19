@@ -10,11 +10,10 @@ struct MixerView: View {
             microphonesSection
         }
         .formStyle(.grouped)
+        .background(MeterVisibility(store: store))
         .navigationTitle("Mixer")
         .navigationSubtitle(store.defaultOutput?.name ?? "")
     }
-
-    private var limit: Double { VolumeMath.limit(boostUnlocked: store.boostUnlocked) }
 
     // MARK: Master
 
@@ -24,12 +23,13 @@ struct MixerView: View {
                 MuteButton(muted: store.masterMuted, level: store.master) { store.setMasterMuted(!store.masterMuted) }
                     .disabled(!(store.outputControls?.hasMute ?? false))
                 VStack(alignment: .leading, spacing: 6) {
-                    LevelSlider(value: store.master, limit: limit, muted: store.masterMuted) { store.setMaster($0) }
+                    LevelSlider(value: store.master, limit: store.masterLimit, muted: store.masterMuted) { store.setMaster($0) }
                     if store.isRouting { LevelMeter { store.outputPeak }.padding(.trailing, 58) }
                 }
                 .frame(maxWidth: .infinity)
+                if let output = store.defaultOutput { LockButton(target: .output(output.uid)) }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("Volume generale")
 
             if let output = store.defaultOutput {
@@ -66,9 +66,13 @@ struct MixerView: View {
                     Spacer()
                 }
             } else {
-                ForEach(store.visibleApps) { app in
-                    AppRow(app: app, limit: limit)
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(store.visibleApps) { AppStrip(app: $0) }
+                    }
+                    .padding(.vertical, 8)
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
     }
@@ -86,37 +90,6 @@ struct MixerView: View {
             Text("Il guadagno dei microfoni è quello dell'hardware, regolabile fino al 100 %.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-    }
-}
-
-struct AppRow: View {
-    @Environment(MixerStore.self) private var store
-    let app: AudioApp
-    let limit: Double
-
-    var body: some View {
-        let muted = store.isMuted(app.id)
-        let volume = store.volume(for: app.id)
-        HStack(spacing: 12) {
-            AppIcon(pid: app.pid, size: 24)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(app.name).lineLimit(1)
-                if store.isRouting, abs(store.effectiveGain(for: app.id) - 1) > 0.001 {
-                    LevelMeter { store.peak(app: app.id) }
-                } else {
-                    Text(app.isPlaying ? "In riproduzione" : "In pausa")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 150, alignment: .leading)
-            MuteButton(muted: muted, level: volume) { store.setMuted(!muted, for: app.id) }
-            LevelSlider(value: volume, limit: limit, muted: muted) { store.setVolume($0, for: app.id) }
-        }
-        .contextMenu {
-            Button("Ripristina 100 %") { store.resetApp(app.id) }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(app.name)
     }
 }
 
@@ -144,6 +117,7 @@ struct MicrophoneRow: View {
             } else {
                 Text("Volume fisso").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
             }
+            MicrophoneLock()
         }
     }
 }
@@ -169,21 +143,26 @@ struct RoutingStatus: View {
                 .controlSize(.small)
             }
         case .needsPermission:
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Per regolare il volume delle app, superare il 100 % e usare l'equalizzatore, consenti a Mixer la registrazione dell'audio di sistema. Fino ad allora l'audio resta invariato.",
-                      systemImage: "lock.shield")
-                    .font(.caption).foregroundStyle(.orange)
-                HStack {
-                    Button("Apri Impostazioni Privacy") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
-                    }
-                    Button("Riprova") { store.restartRouting() }
-                }
-                .controlSize(.small)
-            }
+            permissionNotice
+        case .idle where store.metersNeedPermission:
+            permissionNotice
         case .idle:
             Label("Nessuna elaborazione: l'audio va direttamente all'uscita.", systemImage: "bolt.horizontal.circle")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    private var permissionNotice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Per mostrare i livelli delle app, regolarne il volume, superare il 100 % e usare l'equalizzatore, consenti a Mixer la registrazione dell'audio di sistema. Fino ad allora l'audio resta invariato.",
+                  systemImage: "lock.shield")
+                .font(.caption).foregroundStyle(.orange)
+            HStack {
+                Button("Apri Impostazioni Privacy") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
+                }
+                Button("Riprova") { store.restartRouting() }
+            }
+            .controlSize(.small)
         }
     }
 }

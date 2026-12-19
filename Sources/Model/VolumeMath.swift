@@ -23,5 +23,11 @@ enum VolumeMath {
         return hardware
     }
 
+    /// Position of a linear peak on a meter that spans -50 … 0 dB, closer to what the ear perceives.
+    static func meterFraction(_ peak: Float) -> Double {
+        guard peak > 0 else { return 0 }
+        return min(max((20 * log10(Double(peak)) + 50) / 50, 0), 1)
+    }
+
     static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded())) %" }
 }

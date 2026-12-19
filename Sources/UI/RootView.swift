@@ -32,9 +32,6 @@ struct RootView: View {
         } detail: {
             detail
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { BoostLockButton() }
-        }
     }
 
     @ViewBuilder private var detail: some View {
@@ -77,22 +74,5 @@ struct DeviceRow: View {
             Image(systemName: device.symbol(for: direction))
         }
         .help("\(device.name) · \(device.transportName)")
-    }
-}
-
-struct BoostLockButton: View {
-    @Environment(MixerStore.self) private var store
-
-    var body: some View {
-        Toggle(isOn: Binding(get: { store.boostUnlocked }, set: { store.setBoostUnlocked($0) })) {
-            Label(store.boostUnlocked ? "Oltre 100 % consentito" : "Limitato a 100 %",
-                  systemImage: store.boostUnlocked ? "lock.open.fill" : "lock.fill")
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .toggleStyle(.button)
-        .tint(store.boostUnlocked ? .orange : nil)
-        .help(store.boostUnlocked
-              ? "I volumi possono arrivare al 200 %. Fai clic per tornare al limite del 100 %."
-              : "Fai clic per consentire volumi fino al 200 %.")
     }
 }

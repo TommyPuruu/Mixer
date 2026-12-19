@@ -23,6 +23,20 @@ final class VolumeMathTests: XCTestCase {
         XCTAssertEqual(VolumeMath.masterAfterExternalChange(hardware: 0.3, currentMaster: 0.5), 0.3)
     }
 
+    func testMeterScale() {
+        XCTAssertEqual(VolumeMath.meterFraction(0), 0)
+        XCTAssertEqual(VolumeMath.meterFraction(1), 1)
+        XCTAssertEqual(VolumeMath.meterFraction(2), 1)
+        XCTAssertEqual(VolumeMath.meterFraction(0.0562), 0.5, accuracy: 0.01)   // -25 dB
+        XCTAssertEqual(VolumeMath.meterFraction(0.0001), 0)
+    }
+
+    func testEqualizerValueLabel() {
+        XCTAssertEqual(Format.gain(0), "0")
+        XCTAssertFalse(Format.gain(-12).contains("dB"))
+        XCTAssertTrue(Format.gain(6).hasPrefix("+6"))
+    }
+
     func testPercentFormatting() {
         XCTAssertEqual(VolumeMath.percent(1.5), "150 %")
         XCTAssertEqual(VolumeMath.percent(0.004), "0 %")
@@ -100,7 +114,7 @@ final class MixerStoreTests: XCTestCase {
 
     func testAppVolumeIsPersistedAndUnityIsRemoved() {
         let (store, defaults) = makeStore()
-        store.setBoostUnlocked(true)
+        store.setUnlocked(true, .app("com.example.player"))
         store.setVolume(1.5, for: "com.example.player")
         XCTAssertEqual(store.volume(for: "com.example.player"), 1.5)
         let reloaded = MixerStore(defaults: defaults, startMonitoring: false)
@@ -109,19 +123,39 @@ final class MixerStoreTests: XCTestCase {
         XCTAssertNil(store.appVolumes["com.example.player"])
     }
 
-    func testLockingClampsEverythingTo100() {
-        let (store, _) = makeStore()
-        store.setBoostUnlocked(true)
+    func testEachAppHasItsOwnLock() {
+        let (store, defaults) = makeStore()
+        store.setUnlocked(true, .app("a"))
         store.setVolume(1.8, for: "a")
-        store.setVolume(0.4, for: "b")
-        store.setMaster(1.6)
-        XCTAssertEqual(store.master, 1.6)
-        store.setBoostUnlocked(false)
-        XCTAssertEqual(store.master, 1)
+        store.setVolume(1.8, for: "b")
+        XCTAssertEqual(store.volume(for: "a"), 1.8)
+        XCTAssertEqual(store.volume(for: "b"), 1)                 // still locked
+        XCTAssertFalse(store.isUnlocked(.output("a")))            // same name, different kind
+        XCTAssertTrue(MixerStore(defaults: defaults, startMonitoring: false).isUnlocked(.app("a")))
+
+        store.setUnlocked(true, .app("b"))
+        store.setVolume(1.4, for: "b")
+        store.setUnlocked(false, .app("a"))
         XCTAssertEqual(store.volume(for: "a"), 1)
-        XCTAssertEqual(store.volume(for: "b"), 0.4)
-        store.setVolume(1.9, for: "b")
-        XCTAssertEqual(store.volume(for: "b"), 1)
+        XCTAssertEqual(store.volume(for: "b"), 1.4)               // untouched by the other lock
+    }
+
+    func testOutputLocksAreIndependentAndDropSavedBoost() {
+        let (_, defaults) = makeStore()
+        defaults.set(["speakers": 1.6, "phones": 1.3, "hdmi": 0.4], forKey: "outputLevels")
+        defaults.set(["output:speakers", "output:phones"], forKey: "unlockedItems")
+        let store = MixerStore(defaults: defaults, startMonitoring: false)
+        XCTAssertEqual(store.limit(.output("speakers")), 2)
+        XCTAssertEqual(store.limit(.output("hdmi")), 1)
+        store.setUnlocked(false, .output("speakers"))
+        store.setUnlocked(false, .output("hdmi"))
+        XCTAssertEqual(store.outputLevels, ["phones": 1.3, "hdmi": 0.4])
+    }
+
+    func testMasterStopsAt100WithoutUnlockedOutput() {
+        let (store, _) = makeStore()
+        store.setMaster(1.6)
+        XCTAssertEqual(store.master, 1)
     }
 
     func testMuteGivesZeroGain() {

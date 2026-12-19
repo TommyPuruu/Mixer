@@ -23,6 +23,10 @@ final class RoutingEngine {
     private(set) var state: State = .idle
     private(set) var plan: RoutePlan?
 
+    /// Meters only: apps keep playing directly through macOS, and nothing is sent to the output.
+    private let listenOnly: Bool
+    init(listenOnly: Bool = false) { self.listenOnly = listenOnly }
+
     private var taps: [AudioObjectID] = []
     private var aggregate = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
@@ -87,7 +91,7 @@ final class RoutingEngine {
             description.uuid = UUID()
             description.name = "Mixer \(appID ?? "sistema")"
             description.isPrivate = true
-            description.muteBehavior = .mutedWhenTapped
+            description.muteBehavior = listenOnly ? .unmuted : .mutedWhenTapped
             description.deviceUID = output.uid
             var tap = AudioObjectID(kAudioObjectUnknown)
             let status = AudioHardwareCreateProcessTap(description, &tap)
@@ -123,7 +127,8 @@ final class RoutingEngine {
         self.engine = engine
         updateParams { _, _, _ in }
 
-        status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate, nil, Self.renderBlock(engine))
+        status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate, nil,
+                                                   listenOnly ? Self.meterBlock(engine) : Self.renderBlock(engine))
         guard status == noErr else { fail("Callback audio non disponibile (\(status))"); return }
         status = AudioDeviceStart(aggregate, procID)
         guard status == noErr else { fail("Avvio audio non riuscito (\(status))"); return }
@@ -135,6 +140,16 @@ final class RoutingEngine {
     /// carry actor isolation checks (or any allocation / locking).
     nonisolated private static func renderBlock(_ engine: OpaquePointer) -> AudioDeviceIOBlock {
         { _, input, _, output, _ in MXEngineRender(engine, input, output) }
+    }
+
+    /// Reads the levels and leaves the output silent.
+    nonisolated private static func meterBlock(_ engine: OpaquePointer) -> AudioDeviceIOBlock {
+        { _, input, _, output, _ in
+            MXEngineRender(engine, input, output)
+            for buffer in UnsafeMutableAudioBufferListPointer(output) {
+                if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+            }
+        }
     }
 
     private func fail(_ message: String) {

@@ -148,14 +148,15 @@ struct OutputDeviceView: View {
                 Toggle("Usa per avvisi ed effetti sonori", isOn: Binding(get: { device.id == store.systemOutputID },
                                                                         set: { if $0 { store.makeDefault(device, .systemOutput) } }))
                     .disabled(device.id == store.systemOutputID)
-                if isDefault {
+                if isDefault || controls.hasVolume {
                     LabeledContent("Volume") {
-                        LevelSlider(value: store.master, limit: VolumeMath.limit(boostUnlocked: store.boostUnlocked),
-                                    muted: store.masterMuted) { store.setMaster($0) }
-                    }
-                } else if controls.hasVolume {
-                    LabeledContent("Volume") {
-                        LevelSlider(value: Double(controls.volume)) { controls.volume = Float($0) }
+                        HStack(spacing: 8) {
+                            LevelSlider(value: store.outputLevel(device), limit: store.limit(.output(device.uid)),
+                                        muted: isDefault ? store.masterMuted : controls.hasMute && controls.isMuted) {
+                                store.setOutputLevel($0, for: device)
+                            }
+                            LockButton(target: .output(device.uid))
+                        }
                     }
                 }
                 if controls.hasMute {
@@ -221,10 +222,18 @@ struct InputDeviceView: View {
                     .disabled(isDefault)
                 if controls.hasVolume {
                     LabeledContent("Guadagno") {
-                        LevelSlider(value: Double(controls.volume), muted: controls.hasMute && controls.isMuted) { controls.volume = Float($0) }
+                        HStack(spacing: 8) {
+                            LevelSlider(value: Double(controls.volume), muted: controls.hasMute && controls.isMuted) { controls.volume = Float($0) }
+                            MicrophoneLock()
+                        }
                     }
                 } else {
-                    LabeledContent("Guadagno", value: "Fisso (gestito dal dispositivo)")
+                    LabeledContent("Guadagno") {
+                        HStack(spacing: 8) {
+                            Text("Fisso (gestito dal dispositivo)")
+                            MicrophoneLock()
+                        }
+                    }
                 }
                 if controls.hasMute {
                     Toggle("Disattiva microfono", isOn: Binding(get: { controls.isMuted }, set: { controls.isMuted = $0 }))
