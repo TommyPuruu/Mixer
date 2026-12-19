@@ -106,7 +106,7 @@ Il progetto Xcode viene generato da `project.yml`.
 - I tap producono un mix stereo: sui dispositivi multicanale l'audio elaborato esce sui primi due canali.
 
 ## Icona
-L'icona è un documento di **Icon Composer** (`Resources/AppIcon.icon`) in stile Liquid Glass: due gruppi di vetro (binari e manopole dei fader) con illuminazione, riflessi e traslucenza gestiti dal sistema. Ha due varianti che macOS sceglie in automatico: chiara, con fader viola su vetro lavanda, e scura, con manopole luminose su binari viola. Il glifo è disegnato appositamente in SVG: la licenza dei simboli SF Symbols non ne consente l'uso nelle icone delle app.
+L'icona è un documento di **Icon Composer** (`Resources/AppIcon.icon`) in stile Liquid Glass: due gruppi di vetro (binari e manopole dei fader) con illuminazione, riflessi e rifrazione gestiti dal sistema. Le manopole sono lenti traslucide: il binario sottostante si piega e si riflette al loro interno. Ha due varianti che macOS sceglie in automatico: chiara, con fader in vetro viola su fondo lavanda, e scura, con manopole in vetro chiaro su binari viola. Il glifo è disegnato appositamente in SVG: la licenza dei simboli SF Symbols non ne consente l'uso nelle icone delle app.
 
 ## Riconoscimenti
 SF Pro e SF Symbols, usati nell'interfaccia, sono di Apple Inc. Progetto personale, non affiliato ad Apple.
