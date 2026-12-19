@@ -1,5 +1,10 @@
 # Mixer
 
+<p align="center">
+  <img src="Docs/icon-default.png" width="180" alt="Icona di Mixer, aspetto chiaro">
+  <img src="Docs/icon-dark.png" width="180" alt="Icona di Mixer, aspetto scuro">
+</p>
+
 **Mixer** è un'app nativa per macOS che porta il controllo dell'audio oltre ciò che offrono il menu Suono e Configurazione MIDI Audio: volume generale e volume di ogni singola applicazione fino al **200 %**, guadagno dei microfoni, equalizzatore a 10 bande con controlli di tono, spazialità e tutte le impostazioni hardware di ogni dispositivo di uscita e ingresso, in un'unica finestra progettata secondo le Human Interface Guidelines di Apple.
 
 Scritta interamente in Swift 6 e SwiftUI, con un motore DSP in C ottimizzato per il thread audio in tempo reale. Usa esclusivamente il font di sistema (SF Pro) e i simboli SF Symbols.
@@ -74,7 +79,8 @@ Catena completa (4 app, EQ a 13 filtri, M/S, limitatore) su un ciclo di 512 camp
 | `Sources/Model` | `MixerStore`, effetti per dispositivo e preimpostazioni, regole dei volumi |
 | `Sources/UI` | Viste SwiftUI e componenti |
 | `Tests` | 33 test XCTest: DSP, EQ, limitatore, prestazioni, regole dei volumi, persistenza |
-| `Tools/make-icon.swift` | Genera l'icona dell'app |
+| `Resources/AppIcon.icon` | Icona Liquid Glass di Icon Composer, con variante chiara e scura |
+| `Tools/render-icon.sh` | Esporta le anteprime dell'icona in `Docs/` |
 
 ---
 
@@ -99,5 +105,8 @@ Il progetto Xcode viene generato da `project.yml`.
 - Volume generale oltre il 100 %, volume per app ed effetti vengono applicati all'**uscita attualmente in uso**; per gli altri dispositivi gli effetti si attivano quando diventano l'uscita.
 - I tap producono un mix stereo: sui dispositivi multicanale l'audio elaborato esce sui primi due canali.
 
+## Icona
+L'icona è un documento di **Icon Composer** (`Resources/AppIcon.icon`) in stile Liquid Glass: due gruppi di vetro (binari e manopole dei fader) con illuminazione, riflessi e traslucenza gestiti dal sistema. Ha due varianti che macOS sceglie in automatico: chiara, con fader viola su vetro lavanda, e scura, con manopole luminose su binari viola. Il glifo è disegnato appositamente in SVG: la licenza dei simboli SF Symbols non ne consente l'uso nelle icone delle app.
+
 ## Riconoscimenti
-L'icona incorpora l'icona di Configurazione MIDI Audio di Apple; SF Pro e SF Symbols sono di Apple Inc. Progetto personale, non affiliato ad Apple.
+SF Pro e SF Symbols, usati nell'interfaccia, sono di Apple Inc. Progetto personale, non affiliato ad Apple.
