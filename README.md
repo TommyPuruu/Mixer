@@ -14,6 +14,14 @@
 
 Scritta interamente in Swift 6 e SwiftUI, con un motore DSP in C ottimizzato per il thread audio in tempo reale. Usa esclusivamente il font di sistema (SF Pro) e i simboli SF Symbols.
 
+<p align="center">
+  <img src="Docs/screenshot-mixer.png" width="820" alt="Pagina Mixer: volume generale e canali verticali delle app con livelli e lucchetti">
+</p>
+<p align="center">
+  <img src="Docs/screenshot-equalizer.png" width="820" alt="Equalizzatore a 10 bande con curva di risposta, valori in dB e controlli di tono">
+</p>
+<p align="center"><sub>App, dispositivi e livelli di esempio.</sub></p>
+
 ---
 
 ## Funzionalità
