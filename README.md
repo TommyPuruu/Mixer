@@ -20,6 +20,9 @@ Scritta interamente in Swift 6 e SwiftUI, con un motore DSP in C ottimizzato per
 <p align="center">
   <img src="Docs/screenshot-equalizer.png" width="820" alt="Equalizzatore a 10 bande con curva di risposta, valori in dB e controlli di tono">
 </p>
+<p align="center">
+  <img src="Docs/screenshot-menubar.png" width="280" alt="Pannello della barra dei menu: uscita, volume generale e canali delle app">
+</p>
 <p align="center"><sub>App, dispositivi e livelli di esempio.</sub></p>
 
 ---
@@ -27,12 +30,12 @@ Scritta interamente in Swift 6 e SwiftUI, con un motore DSP in C ottimizzato per
 ## Funzionalità
 
 ### Mixer
-- **Volume generale** dell'uscita attuale, con selezione rapida del dispositivo.
+- **Volume generale** dell'uscita attuale, con selezione rapida del dispositivo. A 0 % attiva anche il muto, perché molti dispositivi al minimo si sentono ancora.
 - **Volume per applicazione**: ogni app che riproduce audio compare automaticamente, in un canale verticale con fader, indicatore di livello in tempo reale, silenziamento e lucchetto. Le app di sistema con processi ausiliari (browser, lettori web) vengono raggruppate sotto l'app principale.
 - **Oltre il 100 %**: ogni app e ogni uscita ha il proprio lucchetto, che sblocca solo quell'elemento fino al 200 %. Richiudendolo, il valore torna entro il 100 %. Il guadagno extra passa attraverso un limitatore a −0,3 dBFS che evita la distorsione. Gli ingressi restano al massimo dell'hardware: superarlo richiederebbe un driver audio virtuale.
 - **Microfoni**: guadagno hardware e silenziamento di ogni dispositivo di ingresso.
 - **Livelli a basso consumo**: le app al 100 % vengono solo ascoltate, senza modificarne l'audio, e soltanto mentre il mixer è visibile sullo schermo.
-- **Barra dei menu**: un mixer compatto sempre a portata di clic, anche a finestra chiusa.
+- **Barra dei menu**: un mixer compatto con volume generale, scelta dell'uscita e canali delle app, disponibile anche a finestra chiusa.
 
 ### Dispositivi di uscita (cuffie, altoparlanti integrati, monitor HDMI/DisplayPort, Bluetooth, AirPlay, USB…)
 Le impostazioni di **Configurazione MIDI Audio**:
@@ -62,7 +65,7 @@ Ingresso predefinito, guadagno, silenziamento, sorgente, formato, buffer e livel
 flowchart LR
     subgraph UI["SwiftUI"]
         Root["RootView<br/>NavigationSplitView"] --> MixerV["MixerView"]
-        Root --> DevV["Output / InputDeviceView<br/>Formato · Canali · EQ · Tono · Spazialità"]
+        Root --> DevV["Output / InputDeviceView<br/>EQ · Stereo · Formato · Canali"]
         Menu["MenuBarExtra"]
     end
     Store["MixerStore<br/>@Observable · @MainActor"]
@@ -78,7 +81,8 @@ flowchart LR
 - **Nessun driver, nessuna estensione di sistema.** Il volume per app e l'amplificazione oltre il 100 % usano i *process tap* di Core Audio (macOS 14.4+): l'audio delle app interessate viene silenziato alla sorgente, elaborato e riprodotto sul dispositivo di uscita tramite un dispositivo aggregato privato, invisibile alle altre app.
 - **Motore DSP in C**: privo di allocazioni e di lock nel thread audio. I parametri passano dal thread principale con un *try-lock* non bloccante; guadagni e preamplificazione vengono interpolati a ogni ciclo per evitare scatti. Filtri biquad (RBJ Audio EQ Cookbook) in forma diretta trasposta II.
 - **Elaborazione solo quando serve.** Se tutte le app sono al 100 %, il volume generale non supera il 100 % e gli effetti sono neutri, Mixer non crea alcun tap: l'audio va direttamente all'hardware e l'app non consuma CPU. Solo le app con volume diverso dal 100 % vengono intercettate singolarmente.
-- **Basato su eventi.** Dispositivi, volumi, processi e uscita predefinita sono osservati con i listener di Core Audio, senza polling. Gli indicatori di livello si aggiornano a 20 fps solo mentre sono visibili.
+- **Basato su eventi.** Dispositivi, volumi, processi e uscita predefinita sono osservati con i listener di Core Audio, senza polling. Gli indicatori di livello si aggiornano a 30 fps, tramite Core Animation, solo mentre sono visibili.
+- **Interfaccia mai in attesa dell'audio.** Volumi hardware, tap e salvataggi passano su code in background e di ogni controllo viene scritto solo il valore più recente. Dopo l'ultima modifica i tap restano attivi per 3 secondi, così attraversare il 100 % avanti e indietro non ricostruisce il circuito.
 - **Sicuro per impostazione predefinita.** Senza il permesso *Registrazione audio di sistema* Mixer non intercetta nulla, così nessuna app viene silenziata per errore. Alla chiusura (o in caso di arresto) i tap privati vengono rimossi e macOS riprende a riprodurre ogni app normalmente.
 
 ### Prestazioni
@@ -92,7 +96,7 @@ Catena completa (4 app, EQ a 13 filtri, M/S, limitatore) su un ciclo di 512 camp
 | `Sources/Audio` | Wrapper Core Audio, dispositivi, processi, permesso, `RoutingEngine` |
 | `Sources/Model` | `MixerStore`, effetti per dispositivo e preimpostazioni, regole dei volumi |
 | `Sources/UI` | Viste SwiftUI e componenti |
-| `Tests` | 33 test XCTest: DSP, EQ, limitatore, prestazioni, regole dei volumi, persistenza |
+| `Tests` | 43 test XCTest: DSP, EQ, limitatore, prestazioni, regole dei volumi, scritture hardware, persistenza |
 | `Resources/AppIcon.icon` | Icona Liquid Glass di Icon Composer, con variante chiara e scura |
 | `Tools/render-icon.sh` | Esporta le anteprime dell'icona in `Docs/` |
 

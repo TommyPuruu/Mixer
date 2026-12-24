@@ -8,6 +8,9 @@ struct AudioApp: Identifiable, Equatable {
     let pid: pid_t
     let processObjects: [AudioObjectID] // every Core Audio process object belonging to it
     let isPlaying: Bool
+
+    /// The macOS service that plays alerts: it has neither a readable name nor an icon.
+    var isSystemSounds: Bool { id.hasSuffix("systemsoundserverd") }
 }
 
 /// Reads Core Audio's process list and groups helper processes (e.g. browser renderers) under their app.
@@ -66,6 +69,7 @@ enum AudioProcesses {
                let id = parent.bundleIdentifier {
                 return (id, parent.localizedName ?? id, parent.processIdentifier)
             }
+            if bundle.hasSuffix("systemsoundserverd") { return (bundle, "Avvisi di sistema", pid) }
             let app = NSRunningApplication(processIdentifier: pid)
             return (bundle, app?.localizedName ?? bundle.components(separatedBy: ".").last ?? bundle, pid)
         }

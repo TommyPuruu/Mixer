@@ -43,5 +43,7 @@ float     MXEngineReadPeak(MXEngine *engine, int source);
 float     MXGraphicBandFrequency(int band);
 /// Combined magnitude response of the EQ section at `frequency`, in dB (used for the curve).
 double    MXEqualizerResponseDB(const MXParams *params, double sampleRate, double frequency);
+/// Same, for many frequencies at once: the filters are designed only once.
+void      MXEqualizerResponse(const MXParams *params, double sampleRate, const double *frequencies, double *outDB, int count);
 
 #endif

@@ -56,6 +56,15 @@ struct DeviceEffects: Codable, Equatable, Sendable {
         return MXEqualizerResponseDB(&p, sampleRate, frequency)
     }
 
+    func responseDB(at frequencies: [Double], sampleRate: Double = 48000) -> [Double] {
+        var p = MXParams()
+        MXParamsInitDefault(&p)
+        write(into: &p)
+        var result = [Double](repeating: 0, count: frequencies.count)
+        MXEqualizerResponse(&p, sampleRate, frequencies, &result, Int32(frequencies.count))
+        return result
+    }
+
     // Decoding tolerates settings saved by older versions.
     init() {}
     init(from decoder: Decoder) throws {

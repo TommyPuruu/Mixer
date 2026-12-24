@@ -89,13 +89,20 @@ static double magnitude(const Coef *c, double w) {
     return sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
 }
 
-double MXEqualizerResponseDB(const MXParams *p, double fs, double f) {
-    if (!p->eqEnabled) return 0;
+void MXEqualizerResponse(const MXParams *p, double fs, const double *frequencies, double *outDB, int count) {
     Coef c[MX_FILTERS];
     designAll(p, fs, c);
-    double w = 2 * M_PI * f / fs, m = 1;
-    for (int i = 0; i < MX_FILTERS; i++) m *= magnitude(&c[i], w);
-    return 20 * log10(m) + p->preampDB;
+    for (int k = 0; k < count; k++) {
+        double w = 2 * M_PI * frequencies[k] / fs, m = 1;
+        for (int i = 0; i < MX_FILTERS; i++) m *= magnitude(&c[i], w);
+        outDB[k] = p->eqEnabled ? 20 * log10(m) + p->preampDB : 0;
+    }
+}
+
+double MXEqualizerResponseDB(const MXParams *p, double fs, double f) {
+    double dB;
+    MXEqualizerResponse(p, fs, &f, &dB, 1);
+    return dB;
 }
 
 /* ---- Engine ---- */

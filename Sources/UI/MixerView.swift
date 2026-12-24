@@ -1,70 +1,69 @@
 import SwiftUI
 
+/// Each section reads only what it shows, so moving one control redraws that section alone.
 struct MixerView: View {
     @Environment(MixerStore.self) private var store
 
     var body: some View {
         Form {
-            masterSection
-            appsSection
-            microphonesSection
+            MasterSection()
+            AppsSection()
+            MicrophonesSection()
         }
         .formStyle(.grouped)
         .background(MeterVisibility(store: store))
         .navigationTitle("Mixer")
-        .navigationSubtitle(store.defaultOutput?.name ?? "")
     }
+}
 
-    // MARK: Master
+private struct MasterSection: View {
+    @Environment(MixerStore.self) private var store
 
-    private var masterSection: some View {
+    var body: some View {
         Section {
+            OutputPicker()
             HStack(spacing: 12) {
                 MuteButton(muted: store.masterMuted, level: store.master) { store.setMasterMuted(!store.masterMuted) }
-                    .disabled(!(store.outputControls?.hasMute ?? false))
-                VStack(alignment: .leading, spacing: 6) {
-                    LevelSlider(value: store.master, limit: store.masterLimit, muted: store.masterMuted) { store.setMaster($0) }
-                    if store.isRouting { LevelMeter { store.outputPeak }.padding(.trailing, 58) }
-                }
-                .frame(maxWidth: .infinity)
+                    .disabled(!store.masterControl.hasMute)
+                LevelSlider(value: store.master, limit: store.masterLimit, muted: store.masterMuted) { store.setMaster($0) }
                 if let output = store.defaultOutput { LockButton(target: .output(output.uid)) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Volume generale")
-
-            if let output = store.defaultOutput {
-                Picker(selection: Binding(get: { output.id }, set: { id in
-                    if let device = store.outputDevices.first(where: { $0.id == id }) { store.makeDefault(device, .output) }
-                })) {
-                    ForEach(store.outputDevices) { device in
-                        Label(device.name, systemImage: device.symbol(for: .output)).tag(device.id)
-                    }
-                } label: {
-                    Text("Uscita")
-                }
+            HStack(spacing: 12) {
+                Text("Livello")
+                LevelMeter { store.outputPeak }
             }
         } header: {
             Text("Volume generale")
         } footer: {
-            RoutingStatus()
+            RoutingProblem()
         }
     }
+}
 
-    // MARK: Applications
+struct OutputPicker: View {
+    @Environment(MixerStore.self) private var store
 
-    private var appsSection: some View {
-        Section("Applicazioni") {
+    var body: some View {
+        Picker("Uscita", selection: Binding(get: { store.defaultOutputID }, set: { id in
+            if let device = store.outputDevices.first(where: { $0.id == id }) { store.makeDefault(device, .output) }
+        })) {
+            ForEach(store.outputDevices) { device in
+                Label(device.name, systemImage: device.symbol(for: .output)).tag(device.id)
+            }
+        }
+    }
+}
+
+private struct AppsSection: View {
+    @Environment(MixerStore.self) private var store
+
+    var body: some View {
+        Section("App") {
             if store.visibleApps.isEmpty {
-                HStack {
-                    Spacer()
-                    VStack(spacing: 6) {
-                        Image(systemName: "music.note.list").font(.title2).foregroundStyle(.tertiary)
-                        Text("Nessuna app sta riproducendo audio").foregroundStyle(.secondary)
-                        Text("Le app compaiono qui appena emettono suoni.").font(.caption).foregroundStyle(.tertiary)
-                    }
-                    .padding(.vertical, 14)
-                    Spacer()
-                }
+                Text("Le app compaiono qui quando riproducono audio.")
+                    .foregroundStyle(.secondary)
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 12) {
@@ -76,19 +75,18 @@ struct MixerView: View {
             }
         }
     }
+}
 
-    // MARK: Microphones
+private struct MicrophonesSection: View {
+    @Environment(MixerStore.self) private var store
 
-    private var microphonesSection: some View {
-        Section {
-            ForEach(store.inputDevices) { device in
-                MicrophoneRow(device: device, isDefault: device.id == store.defaultInputID)
+    var body: some View {
+        if !store.inputDevices.isEmpty {
+            Section("Microfoni") {
+                ForEach(store.inputDevices) { device in
+                    MicrophoneRow(device: device, isDefault: device.id == store.defaultInputID)
+                }
             }
-        } header: {
-            Text("Microfoni")
-        } footer: {
-            Text("Il guadagno dei microfoni è quello dell'hardware, regolabile fino al 100 %.")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -99,65 +97,54 @@ struct MicrophoneRow: View {
     let isDefault: Bool
 
     var body: some View {
-        let _ = store.deviceRevision
-        let controls = DeviceControls(id: device.id, direction: .input)
+        let control = store.control(device, .input)
         HStack(spacing: 12) {
-            Image(systemName: device.symbol(for: .input))
-                .frame(width: 24)
-                .foregroundStyle(isDefault ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            MuteButton(muted: control.muted, microphone: true) { store.setMuted(!control.muted, for: device, .input) }
+                .disabled(!control.hasMute)
             VStack(alignment: .leading, spacing: 1) {
                 Text(device.name).lineLimit(1)
-                Text(isDefault ? "Ingresso attuale" : device.transportName).font(.caption).foregroundStyle(.secondary)
+                if isDefault { Text("Ingresso attuale").font(.caption).foregroundStyle(.secondary) }
             }
-            .frame(width: 150, alignment: .leading)
-            MuteButton(muted: controls.hasMute && controls.isMuted, microphone: true) { controls.isMuted.toggle() }
-                .disabled(!controls.hasMute)
-            if controls.hasVolume {
-                LevelSlider(value: Double(controls.volume), muted: controls.hasMute && controls.isMuted) { controls.volume = Float($0) }
+            .frame(width: 170, alignment: .leading)
+            if control.hasVolume {
+                LevelSlider(value: control.volume, muted: control.muted) { store.setInputLevel($0, for: device) }
             } else {
-                Text("Volume fisso").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
+                Text("Regolato dal dispositivo").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
             }
             MicrophoneLock()
         }
     }
 }
 
-struct RoutingStatus: View {
+/// Shown only when something needs the user; normal operation adds nothing to the page.
+struct RoutingProblem: View {
     @Environment(MixerStore.self) private var store
 
     var body: some View {
         switch store.routingState {
-        case .running:
-            Label("Mixer sta elaborando l'audio di questa uscita.", systemImage: "waveform")
-                .font(.caption).foregroundStyle(.secondary)
         case .failed(let message):
-            VStack(alignment: .leading, spacing: 6) {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.orange)
-                HStack {
-                    Button("Apri Impostazioni Privacy") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
-                    }
-                    Button("Riprova") { store.restartRouting() }
-                }
-                .controlSize(.small)
-            }
+            notice(message, "exclamationmark.triangle.fill")
         case .needsPermission:
             permissionNotice
         case .idle where store.metersNeedPermission:
             permissionNotice
-        case .idle:
-            Label("Nessuna elaborazione: l'audio va direttamente all'uscita.", systemImage: "bolt.horizontal.circle")
-                .font(.caption).foregroundStyle(.secondary)
+        case .idle, .running:
+            EmptyView()
         }
     }
+
     private var permissionNotice: some View {
+        notice("Consenti a Mixer la registrazione dell'audio di sistema per regolare le app, vederne i livelli, superare il 100 % e usare l'equalizzatore. Fino ad allora l'audio resta invariato.",
+               "exclamationmark.triangle.fill")
+    }
+
+    private func notice(_ text: String, _ symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Per mostrare i livelli delle app, regolarne il volume, superare il 100 % e usare l'equalizzatore, consenti a Mixer la registrazione dell'audio di sistema. Fino ad allora l'audio resta invariato.",
-                  systemImage: "lock.shield")
+            Label(text, systemImage: symbol)
                 .font(.caption).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Apri Impostazioni Privacy") {
+                Button("Apri Impostazioni") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
                 }
                 Button("Riprova") { store.restartRouting() }

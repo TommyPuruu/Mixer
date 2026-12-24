@@ -1,4 +1,5 @@
 import XCTest
+import os
 @testable import Mixer
 
 final class VolumeMathTests: XCTestCase {
@@ -9,6 +10,11 @@ final class VolumeMathTests: XCTestCase {
         XCTAssertEqual(VolumeMath.clamp(1.7, boostUnlocked: true), 1.7)
         XCTAssertEqual(VolumeMath.clamp(3, boostUnlocked: true), 2)
         XCTAssertEqual(VolumeMath.clamp(-1, boostUnlocked: true), 0)
+    }
+
+    func testLevelsShownAsZeroAreZero() {
+        XCTAssertEqual(VolumeMath.clamp(0.004, boostUnlocked: false), 0)
+        XCTAssertEqual(VolumeMath.clamp(0.01, boostUnlocked: false), 0.01)
     }
 
     func testMasterSplit() {
@@ -35,6 +41,14 @@ final class VolumeMathTests: XCTestCase {
         XCTAssertEqual(Format.gain(0), "0")
         XCTAssertFalse(Format.gain(-12).contains("dB"))
         XCTAssertTrue(Format.gain(6).hasPrefix("+6"))
+    }
+
+    func testSliderHoldsAt100() {
+        XCTAssertEqual(VolumeMath.snapToUnity(1.02, limit: 2), 1)
+        XCTAssertEqual(VolumeMath.snapToUnity(0.98, limit: 2), 1)
+        XCTAssertEqual(VolumeMath.snapToUnity(0.98, limit: 1), 0.98)
+        XCTAssertEqual(VolumeMath.snapToUnity(0.995, limit: 1), 1)
+        XCTAssertEqual(VolumeMath.snapToUnity(0.5, limit: 2), 0.5)
     }
 
     func testPercentFormatting() {
@@ -117,6 +131,7 @@ final class MixerStoreTests: XCTestCase {
         store.setUnlocked(true, .app("com.example.player"))
         store.setVolume(1.5, for: "com.example.player")
         XCTAssertEqual(store.volume(for: "com.example.player"), 1.5)
+        store.saveNow()
         let reloaded = MixerStore(defaults: defaults, startMonitoring: false)
         XCTAssertEqual(reloaded.volume(for: "com.example.player"), 1.5)
         store.setVolume(1.0, for: "com.example.player")
@@ -131,6 +146,7 @@ final class MixerStoreTests: XCTestCase {
         XCTAssertEqual(store.volume(for: "a"), 1.8)
         XCTAssertEqual(store.volume(for: "b"), 1)                 // still locked
         XCTAssertFalse(store.isUnlocked(.output("a")))            // same name, different kind
+        store.saveNow()
         XCTAssertTrue(MixerStore(defaults: defaults, startMonitoring: false).isUnlocked(.app("a")))
 
         store.setUnlocked(true, .app("b"))
@@ -172,5 +188,39 @@ final class MixerStoreTests: XCTestCase {
         store.setVolume(0.5, for: "x")
         XCTAssertNil(store.desiredPlan())
         XCTAssertFalse(store.isRouting)
+    }
+}
+
+final class HardwareWriterTests: XCTestCase {
+    /// A slow device receives only the newest value, never the queue of all the intermediate ones.
+    func testKeepsOnlyTheNewestValue() {
+        let writer = HardwareWriter()
+        let written = OSAllocatedUnfairLock<[Int]>(initialState: [])
+        let start = Date()
+        for i in 0..<200 {
+            writer.submit("volume") { Thread.sleep(forTimeInterval: 0.05); written.withLock { $0.append(i) } }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.04)      // the caller never waits
+        writer.flush()
+        let values = written.withLock { $0 }
+        XCTAssertEqual(values.last, 199)
+        XCTAssertLessThan(values.count, 5)
+    }
+
+    func testControlsAreIndependent() {
+        let writer = HardwareWriter()
+        let written = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+        for name in ["a", "b", "c"] { writer.submit(name) { _ = written.withLock { $0.insert(name) } } }
+        writer.flush()
+        XCTAssertEqual(written.withLock { $0 }, ["a", "b", "c"])
+    }
+}
+
+final class EqualizerCurveTests: XCTestCase {
+    func testBatchResponseMatchesSingle() {
+        var fx = DeviceEffects(); fx.apply(.loudness)
+        let frequencies = [25.0, 100, 1000, 9000, 18000]
+        for (f, dB) in zip(frequencies, fx.responseDB(at: frequencies)) { XCTAssertEqual(dB, fx.responseDB(at: f), accuracy: 1e-9) }
+        XCTAssertEqual(DeviceEffects().responseDB(at: frequencies), [0, 0, 0, 0, 0])
     }
 }

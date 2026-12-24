@@ -36,6 +36,17 @@ final class DSPTests: XCTestCase {
     override func setUp() { engine = MXEngineCreate(rate) }
     override func tearDown() { MXEngineDestroy(engine) }
 
+    /// An app at 0 % must leave true digital silence, with no residue from filters or limiter.
+    func testZeroGainIsDigitalSilence() {
+        let frames = 512
+        let loud = Buffers(frames: frames, layout: [2]) { _, f, _ in Float(sin(Double(f) * 0.0288)) }
+        _ = render(params(), input: loud, frames: frames, times: 20)
+        let quiet = params { $0.setSourceGain(0, 0) }
+        _ = render(quiet, input: loud, frames: frames)                 // fades out within this buffer
+        let out = render(quiet, input: loud, frames: frames)
+        for f in 0..<frames { XCTAssertEqual(out.sample(0, f, 0), 0); XCTAssertEqual(out.sample(0, f, 1), 0) }
+    }
+
     func params(sources: [Int] = [1], configure: (inout MXParams) -> Void = { _ in }) -> MXParams {
         var p = MXParams()
         MXParamsInitDefault(&p)

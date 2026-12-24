@@ -42,11 +42,13 @@ struct AudioDevice: Identifiable, Hashable, Sendable {
         if direction == .input {
             if transport == kAudioDeviceTransportTypeContinuityCaptureWired || transport == kAudioDeviceTransportTypeContinuityCaptureWireless { return "iphone" }
             if lower.contains("airpods") { return "airpods" }
+            if lower.contains("earpods") { return "earpods" }
             return "mic"
         }
         if lower.contains("airpods max") { return "airpodsmax" }
         if lower.contains("airpods pro") { return "airpodspro" }
         if lower.contains("airpods") { return "airpods" }
+        if lower.contains("earpods") { return "earpods" }
         if lower.contains("homepod") { return "homepod" }
         if lower.contains("beats") || lower.contains("headphone") || lower.contains("cuffie") || lower.contains("headset") { return "headphones" }
         switch transport {
@@ -108,7 +110,7 @@ enum DefaultDevice {
 
 // MARK: - Controls (the same settings Audio MIDI Setup exposes)
 
-struct DeviceControls {
+struct DeviceControls: Equatable, Sendable {
     let id: AudioObjectID
     let direction: AudioDirection
     var scope: AudioObjectPropertyScope { direction.scope }
@@ -222,4 +224,28 @@ struct DeviceControls {
     }
 
     var latencyFrames: UInt32 { CA.get(id, CA.address(kAudioDevicePropertyLatency, scope), as: UInt32.self) ?? 0 }
+}
+
+// MARK: - Cached level
+
+/// One side of a device. Volume and mute are read once per change and cached by the store.
+struct ControlKey: Hashable, Sendable {
+    let id: AudioObjectID
+    let direction: AudioDirection
+}
+
+struct ControlState: Equatable, Sendable {
+    var hasVolume = false
+    var volume: Double = 1
+    var hasMute = false
+    var muted = false
+
+    init() {}
+    init(reading key: ControlKey) {
+        let controls = DeviceControls(id: key.id, direction: key.direction)
+        hasVolume = controls.hasVolume
+        volume = hasVolume ? Double(controls.volume) : 1
+        hasMute = controls.hasMute
+        muted = hasMute && controls.isMuted
+    }
 }

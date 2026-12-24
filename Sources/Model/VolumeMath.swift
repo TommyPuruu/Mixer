@@ -6,7 +6,7 @@ enum VolumeMath {
     static func limit(boostUnlocked: Bool) -> Double { boostUnlocked ? 2 : 1 }
 
     static func clamp(_ value: Double, boostUnlocked: Bool) -> Double {
-        min(max(value, 0), limit(boostUnlocked: boostUnlocked))
+        value < 0.005 ? 0 : min(value, limit(boostUnlocked: boostUnlocked))      // what reads "0 %" is silent
     }
 
     /// Splits a master level (0…2) into the device's own volume and Mixer's extra gain.
@@ -27,6 +27,11 @@ enum VolumeMath {
     static func meterFraction(_ peak: Float) -> Double {
         guard peak > 0 else { return 0 }
         return min(max((20 * log10(Double(peak)) + 50) / 50, 0), 1)
+    }
+
+    /// Around 100 % the slider holds at exactly 100 %, so the audio goes back to macOS untouched.
+    static func snapToUnity(_ value: Double, limit: Double) -> Double {
+        abs(value - 1) < (limit > 1 ? 0.025 : 0.01) ? 1 : value
     }
 
     static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded())) %" }

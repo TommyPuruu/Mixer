@@ -26,7 +26,7 @@ struct MixerApp: App {
             MenuBarView()
                 .environment(store)
         } label: {
-            Image(systemName: store.isRouting ? "slider.horizontal.3" : "slider.horizontal.3")
+            Image(systemName: "slider.horizontal.3")
                 .accessibilityLabel("Mixer")
         }
         .menuBarExtraStyle(.window)
